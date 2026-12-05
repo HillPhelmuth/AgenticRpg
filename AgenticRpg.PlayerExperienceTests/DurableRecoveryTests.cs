@@ -109,6 +109,34 @@ public class DurableRecoveryTests
     }
 
     [Fact]
+    public async Task LegacyPendingCampaignDraftDoesNotRecoverAnExistingCampaignWithTheWorldId()
+    {
+        var f = new TestRuntime();
+        var world = new World { Id = "world", Name = "Shared world" };
+        f.WorldRecords[world.Id] = world;
+        var existing = new Campaign { Id = world.Id, WorldId = world.Id, Name = "Existing campaign", OwnerId = "alice" };
+        f.CampaignRecords[existing.Id] = existing;
+        var session = await f.Sessions.CreateSessionAsync(SessionType.CampaignSetup, "alice", world);
+        session.Context.DraftCampaign = new Campaign { WorldId = world.Id, Name = "New campaign" };
+        session.Context.PersistenceEntityId = world.Id;
+        session.FinalizationPending = true;
+        await f.Sessions.UpdateSessionStateAsync(session);
+
+        var restarted = new SessionStateManager(NullLogger<SessionStateManager>.Instance, f.Hub.Object, new(), f.Recovery);
+        var completion = new SessionCompletionService(restarted, f.Characters.Object, f.Worlds.Object, f.Campaigns.Object, f.Threads.Object,
+            new(), f.Hub.Object, NullLogger<SessionCompletionService>.Instance, Mock.Of<ICampaignQuestPreparation>());
+        await completion.ReconcileAsync(session.SessionId);
+        Assert.False((await restarted.GetSessionStateAsync(session.SessionId))!.IsCompleted);
+
+        var campaignId = await completion.FinalizeCampaignAsync(session.SessionId);
+        Assert.NotEqual(world.Id, campaignId);
+        Assert.Equal("New campaign", f.CampaignRecords[campaignId].Name);
+        Assert.Equal(world.Id, f.CampaignRecords[campaignId].WorldId);
+        Assert.Same(existing, f.CampaignRecords[world.Id]);
+        Assert.Equal(campaignId, await completion.FinalizeCampaignAsync(session.SessionId));
+    }
+
+    [Fact]
     public async Task TranscriptPaginationIsStableAndFiltersPrivateAndGmEntries()
     {
         var f = new TestRuntime(); var repository = new InMemoryRecoveryRepository();

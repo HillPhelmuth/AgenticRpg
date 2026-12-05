@@ -16,9 +16,12 @@ An AI-driven, agent-based RPG platform for character creation, campaign manageme
 - AgenticRpg.Components: Shared UI components.
 
 ## Running Locally
-1. Configure app settings for Cosmos DB and OpenAI/OpenRouter keys in appsettings.json.
-2. Run the ASP.NET Core host project.
-3. Open the client in a browser and sign in.
+1. Install the .NET 11 SDK (11.0.100 or later) and a version of Visual Studio that supports .NET 11 if using the IDE.
+2. Configure app settings for Cosmos DB and OpenAI/OpenRouter keys in appsettings.json.
+3. Run the ASP.NET Core host project.
+4. Open the client in a browser and sign in.
+
+All projects target `net11.0`. Deployment hosts must provide the .NET 11 ASP.NET Core runtime; deploy the host and matching WebAssembly assets together.
 
 ## Testing
 1. Set evaluation model credentials via configuration or environment variables.

@@ -131,5 +131,5 @@ public class SessionContext
     /// </summary>
     public List<string> CompletedSteps { get; set; } = [];
 
-    public string SelectedModel { get; set; } = "gpt-5.4";
+    public string SelectedModel { get; set; } = "openai/gpt-6.2-sol";
 }

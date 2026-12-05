@@ -22,9 +22,8 @@ namespace AgenticRpg.Core.Agents.Tools;
 public class CombatTools(
     IGameStateManager stateManager,
     CombatRulesEngine rulesEngine,
-    ICharacterRepository characterRepository,
     INarrativeRepository narrativeRepository,
-    IRollDiceService rollDiceService, VideoGenService videoGenService) : IAITools
+    IRollDiceService rollDiceService, ICampaignVideoGenerator? videoGenerator = null) : IAITools
 {
     private readonly Random _random = new();
 
@@ -712,12 +711,12 @@ public class CombatTools(
         });
     }
 
-    [Description("Ends the combat encounter, determines victor, awards XP and loot, and returns control to Game Master. Parameters: victor (Party/Enemies/Draw), rewards (JSON string with XP and loot), campaignId. Returns JSON confirming combat end and transition back to GameMaster.")]
-    public async Task<string> EndCombat([Description("Your reason for ending the combat. Did it actually play out to a conclusion? What steps lead to the combat ending?")] string justification, [Description("The victor of the combat encounter. Must be one of: Party (players won), Enemies (monsters won), Draw (stalemate or retreat).")] CombatVictor victor, [Description("Object describing rewards from the combat, including XP amounts and loot items earned by the party.")] CombatRewards rewards,
+    [Description("Ends combat and returns control to the Game Master. On a party victory, awards XP, gold, and loot directly to surviving characters. Default gold and loot are generated from defeated enemies if omitted.")]
+    public async Task<string> EndCombat([Description("Your reason for ending the combat. Did it actually play out to a conclusion? What steps lead to the combat ending?")] string justification, [Description("The victor of the combat encounter. Must be one of: Party (players won), Enemies (monsters won), Draw (stalemate or retreat).")] CombatVictor victor, [Description("Object describing rewards from the combat, including XP, Gold amounts and loot items earned by the party.")] CombatRewards rewards,
         [Description("The unique ID of the campaign where this combat occurred.")] string campaignId)
     {
         var gameState = await stateManager.GetCampaignStateAsync(campaignId);
-        if (gameState?.CurrentCombat == null)
+        if (gameState?.CurrentCombat is not { } encounter)
         {
             return JsonSerializer.Serialize(new EndCombatResult
             {
@@ -726,129 +725,137 @@ public class CombatTools(
                 Error = "No active combat"
             });
         }
-        if (!TryEndCombat(gameState.CurrentCombat, victor, out var message))
+        Narrative narrative;
+        CombatRewards awardedRewards;
+        // Settle rewards and close the encounter together before starting any I/O.
+        lock (encounter)
         {
-            return JsonSerializer.Serialize(new EndCombatResult
+            if (!TryEndCombat(encounter, victor, out var message))
             {
-                Success = false,
-                Message = "",
-                Error = message
-            });
-        }
-
-        var combatEncounterSnapshot = gameState.CurrentCombat;
-
-        // Update combat status
-        gameState.CurrentCombat.Status = CombatStatus.Ended;
-        gameState.CurrentCombat.EndedAt = DateTime.UtcNow;
-
-        // Record combat end narrative
-        var narrative = new Narrative
-        {
-            CampaignId = campaignId,
-            Content = $"Combat ended. Reason: {justification}.\nVictor: {victor}. Rewards:\n{rewards.AsMarkdown()}",
-            Type = "Combat",
-            Visibility = NarrativeVisibility.Global,
-            AgentType = "Combat",
-            Timestamp = DateTime.UtcNow
-        };
-        await narrativeRepository.CreateAsync(narrative);
-        gameState.RecentNarratives.Add(narrative);
-        var sb = new StringBuilder();
-        sb.AppendLine($"**Combat ended. {victor} victorious!**");
-        sb.AppendLine("\n## Recent Combat Actions:");
-        var recentLog = gameState.CurrentCombat.CombatLog.TakeLast(8);
-        foreach (var entry in recentLog)
-        {
-            sb.AppendLine($"- Round {entry.Round}: {entry.Description}");
-        }
-
-        
-        // Update character HP/TempHP in repository for survivors
-        var gold = rewards.Gold;
-        var goldPerPlayer = gold / Math.Max(1, gameState.CurrentCombat.PartyCharacters.Count);
-        foreach (var partyMember in gameState.CurrentCombat.PartyCharacters.Where(x => x.IsAlive))
-        {
-            var character = gameState.Characters.Find(x => x.Name == partyMember.Name);
-            if (character != null)
-            {
-                character.CurrentHP = partyMember.CurrentHP;
-                character.CurrentHP = partyMember.CurrentHP;
-                character.Gold += goldPerPlayer;
-                character.Experience += rewards.ExperiencePoints;
-                await characterRepository.UpdateAsync(character);
+                return JsonSerializer.Serialize(new EndCombatResult
+                {
+                    Success = false,
+                    Message = "",
+                    Error = message
+                });
             }
+
+            var survivors = (from partyMember in encounter.PartyCharacters
+                             where partyMember.IsAlive
+                             join character in gameState.Characters on partyMember.Id equals character.Id
+                             select (PartyMember: partyMember, Character: character)).ToList();
+
+            awardedRewards = victor == CombatVictor.Party && survivors.Count > 0
+                ? GetVictoryRewards(rewards, encounter.EnemyMonsters, survivors.Count)
+                : new CombatRewards();
+            var inventoryAwards = awardedRewards.GetLoot().Select(item =>
+            {
+                var inventoryItem = JsonSerializer.Deserialize<InventoryItem>(JsonSerializer.Serialize(item))!;
+                inventoryItem.Id = Guid.NewGuid().ToString();
+                return inventoryItem;
+            }).ToList();
+
+            var (goldShare, extraCoins) = Math.DivRem(awardedRewards.Gold, Math.Max(1, survivors.Count));
+            for (var index = 0; index < survivors.Count; index++)
+            {
+                var (partyMember, character) = survivors[index];
+                character.CurrentHP = partyMember.CurrentHP;
+                character.Gold += goldShare + (index < extraCoins ? 1 : 0);
+                character.Experience += awardedRewards.ExperiencePoints;
+            }
+            for (var index = 0; index < inventoryAwards.Count; index++)
+            {
+                survivors[index % survivors.Count].Character.Inventory.Add(inventoryAwards[index]);
+            }
+
+            var outcome = victor == CombatVictor.Draw ? "Combat ended in a draw." : $"Combat ended. {victor} victorious.";
+            var rewardSummary = awardedRewards.AsMarkdown();
+            narrative = new Narrative
+            {
+                CampaignId = campaignId,
+                Content = $"{outcome} Reason: {justification}.\nRewards awarded:\n{rewardSummary}",
+                Type = "Combat",
+                Visibility = NarrativeVisibility.Global,
+                AgentType = "Combat",
+                Timestamp = DateTime.UtcNow
+            };
+            gameState.RecentNarratives.Add(narrative);
+
+            var handoff = new StringBuilder();
+            handoff.AppendLine($"**{outcome}**");
+            handoff.AppendLine("\n## Recent Combat Actions");
+            foreach (var entry in encounter.CombatLog.TakeLast(8))
+            {
+                handoff.AppendLine($"- Round {entry.Round}: {entry.Description}");
+            }
+            handoff.AppendLine("## Rewards Already Awarded");
+            handoff.Append(rewardSummary);
+
+            gameState.PartyCombatRewards.Add(awardedRewards);
+            gameState.Metadata["HandoffContext"] = handoff.ToString();
+            encounter.Status = CombatStatus.Ended;
+            encounter.EndedAt = DateTime.UtcNow;
+            gameState.ActiveAgent = "GameMaster";
+            gameState.CurrentCombat = null;
         }
 
-        rewards.Gold = 0;
-        gameState.PartyCombatRewards.Add(rewards);
-        sb.AppendLine("## Loot");
-        sb.AppendLine(rewards.AsMarkdown());
-        gameState.Metadata["HandoffContext"] = sb.ToString();
-        // Return control to GameMaster
-        gameState.ActiveAgent = "GameMaster";
-        gameState.CurrentCombat = null;
-
+        // The state manager saves the finished encounter and the updated characters.
         await stateManager.UpdateCampaignStateAsync(gameState);
+        await narrativeRepository.CreateAsync(narrative);
 
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await GenerateVideoAndAddToCampaignNarrative(combatEncounterSnapshot, gameState, stateManager);
-            }
-            catch (Exception ex)
-            {
-                // Reason: Background video generation should never block combat completion.
-                Console.Error.WriteLine($"Combat video generation failed: {ex}");
-            }
-        });
-        
+        _ = CampaignVideoNarrative.QueueAsync(
+            () => (videoGenerator ?? OpenRouterCampaignVideoGenerator.Instance).GenerateCombatRecapAsync(encounter, campaignId),
+            campaignId, "CombatVideo", "Combat", stateManager, narrativeRepository);
 
         return JsonSerializer.Serialize(new EndCombatResult
         {
             Success = true,
             Victor = victor.ToString(),
-            Rewards = rewards,
-            Message = $"Combat ended. {victor} victorious. Returning to Game Master.",
+            Rewards = awardedRewards,
+            Message = "Combat ended. Returning to Game Master.",
             ActiveAgent = "GameMaster"
         });
     }
 
-    private async Task GenerateVideoAndAddToCampaignNarrative(CombatEncounter combatEncounter, GameState gameState, IGameStateManager stateManager)
+    private static CombatRewards GetVictoryRewards(CombatRewards? proposed, List<RpgMonster> enemies, int survivorCount)
     {
-        var src = await VideoGenService.GenerateSoraVideo(combatEncounter, gameState.CampaignId);
-        if (!string.IsNullOrEmpty(src))
+        var rewards = new CombatRewards
         {
-            var videoHtml = AddVideoHtml(src);
-            var narrative = new Narrative
-            {
-                CampaignId = gameState.CampaignId,
-                Content = videoHtml,
-                Type = "CombatVideo",
-                Visibility = NarrativeVisibility.Global,
-                AgentType = "Combat",
-                Timestamp = DateTime.UtcNow
-            };
-            await narrativeRepository.CreateAsync(narrative);
-            gameState.RecentNarratives.Add(narrative);
-            await stateManager.UpdateCampaignStateAsync(gameState);
+            Gold = Math.Max(0, proposed?.Gold ?? 0),
+            ExperiencePoints = Math.Max(0, proposed?.ExperiencePoints ?? 0),
+            SimpleLoot = ValidLoot(proposed?.SimpleLoot),
+            WeaponsLoot = ValidLoot(proposed?.WeaponsLoot),
+            ArmorLoot = ValidLoot(proposed?.ArmorLoot),
+            MagicLoot = ValidLoot(proposed?.MagicLoot)
+        };
+
+        if (enemies.Count == 0)
+        {
+            return rewards;
         }
+
+        if (rewards.Gold == 0)
+        {
+            rewards.Gold = Math.Max(survivorCount, enemies.Sum(enemy => Math.Max(1, enemy.ChallengeRating)));
+        }
+        if (!rewards.GetLoot().Any())
+        {
+            rewards.SimpleLoot.AddRange(enemies.Select(enemy => new InventoryItem
+            {
+                Name = $"{enemy.Name} salvage",
+                Description = $"Salvage recovered after defeating {enemy.Name}.",
+                Value = Math.Max(1, enemy.ChallengeRating)
+            }));
+        }
+        return rewards;
+
+        static List<T> ValidLoot<T>(List<T>? items) where T : InventoryItem =>
+            items?.Where(item => item is not null && !string.IsNullOrWhiteSpace(item.Name) && item.Quantity > 0).ToList() ?? [];
     }
 
-    private static string AddVideoHtml(string src)
-    {
-        return $"""
-                <video controls>
-                    <source src="{src}" type="video/mp4">
-                    Your browser does not support the video tag.
-                </video>
-                """;
-    }
-    
     private static bool TryEndCombat(CombatEncounter encounter, CombatVictor victor, out string message)
     {
-        if (encounter == null)
+        if (encounter.Status != CombatStatus.Active)
         {
             message = "No active combat";
             return false;
@@ -870,12 +877,21 @@ public class CombatTools(
 
 public class CombatRewards
 {
+    [Description("The amount of gold awarded to the party as a reward for winning the combat encounter.")]
     public int Gold { get; set; }
+    [Description("The amount of experience points awarded to the party as a reward for winning the combat encounter.")]
     public int ExperiencePoints { get; set; }
+    [Description("A list of simple items (non-weapon, non-armor, non-magic) awarded to the party as loot from the combat encounter.")]
     public List<InventoryItem> SimpleLoot { get; set; } = [];
+    [Description("A list of weapon items awarded to the party as loot from the combat encounter.")]
     public List<WeaponItem> WeaponsLoot { get; set; } = [];
+    [Description("A list of armor items awarded to the party as loot from the combat encounter.")]
     public List<ArmorItem> ArmorLoot { get; set; } = [];
+    [Description("A list of magic items awarded to the party as loot from the combat encounter.")]
     public List<MagicItem> MagicLoot { get; set; } = [];
+
+    internal IEnumerable<InventoryItem> GetLoot() =>
+        SimpleLoot.Concat<InventoryItem>(WeaponsLoot).Concat(ArmorLoot).Concat(MagicLoot);
 
     public string AsMarkdown()
     {

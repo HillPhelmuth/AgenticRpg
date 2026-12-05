@@ -294,10 +294,10 @@ character.Strength = rolls.Total;
 
 ## Technical Details
 
-- **Target Framework**: .NET 10.0
+- **Target Framework**: .NET 11.0
 - **Platform**: Browser (WebAssembly)
 - **Key Dependencies**:
-  - Microsoft.AspNetCore.Components.Web 10.0.0
+  - Microsoft.AspNetCore.Components.Web 11.0.0
   - Microsoft.Agents.AI.OpenAI 1.0.0-preview (for AI agent tools)
   - Markdig 0.43.0
 

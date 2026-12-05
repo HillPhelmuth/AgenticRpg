@@ -16,7 +16,8 @@ public class OpenRouterModels
     public List<OpenRouterModel> Data { get; set; }
     private const string OpenRouterBaseUrl = "https://openrouter.ai/api/v1";
     private List<string> _cachedModels = [];
-    public async Task<List<string>> GetAllModelsFromEmbeddedFile(IConfiguration configuration, IHttpClientFactory httpClientFactory)
+    private List<OpenRouterModel> _cachedModelData = [];
+    public async Task<List<string>> GetAllModelsAsync(IConfiguration configuration, IHttpClientFactory httpClientFactory)
     {
         if (_cachedModels.Any())
         {
@@ -24,8 +25,9 @@ public class OpenRouterModels
         }
         var client = httpClientFactory.CreateClient("openrouter");
         client.DefaultRequestHeaders.Authorization = new("Bearer", configuration["OpenRouter:ApiKey"]);
-        var response = await client.GetFromJsonAsync<OpenRouterModels>($"{OpenRouterBaseUrl}/models?limit=1000&output_modalities=text");
-        var allModels = response.Data; /*FileHelper.ExtractFromAssembly<OpenRouterModels>("OpenRouterModels.json").GetModelsWithToolsAndStructuredOutputs()*/;
+        var response = await client.GetFromJsonAsync<OpenRouterModels>($"{OpenRouterBaseUrl}/models?limit=1000&output_modalities=text&max_output_price=15");
+        List<OpenRouterModel> allModels = response.Data; /*FileHelper.ExtractFromAssembly<OpenRouterModels>("OpenRouterModels.json").GetModelsWithToolsAndStructuredOutputs()*/;
+        _cachedModelData = allModels;
         _cachedModels = allModels.Select(x => x.Id).OrderBy(x => x).ToList();
         return _cachedModels;
     }
@@ -34,10 +36,11 @@ public class OpenRouterModels
         var allModels = FileHelper.ExtractFromAssembly<OpenRouterModels>("OpenRouterModels.json").GetModelsWithToolsAndStructuredOutputs();
         return allModels;
     }
-    public static bool SupportsParameter(string modelName, string parameter)
+    public async Task<bool> SupportsParameterAsync(string modelName, string parameter)
     {
-        var allModels = FileHelper.ExtractFromAssembly<OpenRouterModels>("OpenRouterModels.json");
-        var model = allModels.Data.FirstOrDefault(x => x.Id.Equals(modelName, StringComparison.OrdinalIgnoreCase));
+        modelName = modelName.Contains('/') ? modelName : $"openai/{modelName}";
+        var allModels = _cachedModelData; /*FileHelper.ExtractFromAssembly<OpenRouterModels>("OpenRouterModels.json");*/
+        var model = allModels.FirstOrDefault(x => x.Id.Contains(modelName, StringComparison.OrdinalIgnoreCase));
         var supportsParameter = model?.SupportsParameter(parameter) ?? false;
         return supportsParameter;
     }

@@ -5,6 +5,7 @@ using AgenticRpg.Core.Agents.Llms;
 using AgenticRpg.Core.Models;
 using AgenticRpg.Core.State;
 using Azure.Storage.Blobs;
+using Azure.Storage.Blobs.Models;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using OpenAI;
@@ -31,7 +32,6 @@ namespace AgenticRpg.Core.Services;
 public class ImageGenService
 {
     private static readonly AgentConfiguration Configuration = AgentStaticConfiguration.Default;
-    private const string ImageContainerUrl = "https://npcimages.z20.web.core.windows.net/";
     private const string ImageDataPrefix = "data:image/png;base64,";
     private static string _apiKey = Configuration.GoogleApiKey;
     private static Client Client => new(apiKey: _apiKey);
@@ -157,8 +157,14 @@ public class ImageGenService
     private static async Task<string> SaveAsUrl(string fileName, byte[] bytes)
     {
         var blobClient = BlobContainerClient.GetBlobClient(fileName);
-        await blobClient.UploadAsync(new BinaryData(bytes), overwrite: true);
-        return $"{ImageContainerUrl}/{fileName}";
+        await blobClient.UploadAsync(new BinaryData(bytes), new BlobUploadOptions
+        {
+            HttpHeaders = new BlobHttpHeaders
+            {
+                ContentType = PortraitImageReference.DetectContentType(bytes) ?? "application/octet-stream"
+            }
+        });
+        return $"{PortraitImageReference.ImageOrigin}{fileName}";
     }
     public async Task<string> SaveUserImage(string fileName, ReadOnlyMemory<byte> data)
     {

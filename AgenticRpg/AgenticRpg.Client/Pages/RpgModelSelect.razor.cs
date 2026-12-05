@@ -35,7 +35,7 @@ public partial class RpgModelSelect
     protected override async Task OnInitializedAsync()
     {
         var openRouterModels = new OpenRouterModels();
-        AvailableModels = await openRouterModels.GetAllModelsFromEmbeddedFile(Configuration, HttpClientFactory);
+        AvailableModels = await openRouterModels.GetAllModelsAsync(Configuration, HttpClientFactory);
         await base.OnInitializedAsync();
     }
     private void ToggleDropdown()

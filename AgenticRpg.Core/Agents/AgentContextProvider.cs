@@ -108,15 +108,15 @@ public class AgentContextProvider(
         var session = await _sessionStateManager.GetSessionStateAsync(sessionOrCampaignId);
         if (session != null)
         {
-            return session.SelectedModel ?? _config.BaseModelName ?? "gpt-5.4";
+            return session.SelectedModel ?? _config.BaseModelName ?? "openai/gpt-6.2-sol";
         }
         // Otherwise, treat it as a campaign
         var gameState = await _gameStateManager.GetCampaignStateAsync(sessionOrCampaignId);
         if (gameState != null)
         {
-            return gameState.SelectedModel ?? _config.BaseModelName ?? "gpt-5.4";
+            return gameState.SelectedModel ?? _config.BaseModelName ?? "openai/gpt-6.2-sol";
         }
-        return _config.BaseModelName ?? "gpt-5.4";
+        return _config.BaseModelName ?? "openai/gpt-6.2-sol";
     }
     public async Task SetSessionOrCampaignModel(string sessionOrCampaignId, string modelName)
     {

@@ -1,6 +1,7 @@
 ﻿using AgenticRpg.Core.Agents;
 using AgenticRpg.Core.Models;
 using AgenticRpg.Core.Models.Game;
+using AgenticRpg.Core.Models.Enums;
 using Azure;
 using Azure.Storage.Blobs;
 using Google.GenAI;
@@ -247,7 +248,7 @@ public class VideoGenService()
         return $"{VideoContainerUrl}/{fileName}";
     }
 
-    private static async Task<VideoInstructionsOutput> GeneratePromptFromGameState(GameState gameState,
+    internal static async Task<VideoInstructionsOutput> GeneratePromptFromGameState(GameState gameState,
         string? additionalInstructions = null)
     {
         var agent = new OpenAIClient(new ApiKeyCredential(Configuration.OpenAIApiKey))
@@ -267,7 +268,7 @@ public class VideoGenService()
             {string.Join("\n\n", gameState.Characters.Select(x => x.AsBasicDataMarkdown()))}
 
             ## Latest Events
-            {string.Join("\n\n", gameState.RecentNarratives.OrderByDescending(x => x.Timestamp).Select(x => $"Timestamp: {x.Timestamp:g}\n\n {x.Content}")).Take(10)}
+            {string.Join("\n\n", gameState.RecentNarratives.Where(x => x.Visibility == NarrativeVisibility.Global).OrderByDescending(x => x.Timestamp).Take(10).Select(x => $"Timestamp: {x.Timestamp:g}\n\n {x.Content}"))}
             ## Additional Instructions 
             _If any additional instructions for the video generation, they are the most important and should play a very large role in the video prompt._
             
@@ -277,7 +278,7 @@ public class VideoGenService()
         var response = await agent.RunAsync<VideoInstructionsOutput>(prompt);
         return response.Result;
     }
-    private static async Task<VideoInstructionsOutput> GenerateVideoPromptAsync(CombatEncounter combatEncounter, string? additionalInstructions = null, int chapter = 0)
+    internal static async Task<VideoInstructionsOutput> GenerateVideoPromptAsync(CombatEncounter combatEncounter, string? additionalInstructions = null, int chapter = 0)
     {
         var agent = new OpenAIClient(new ApiKeyCredential(Configuration.OpenAIApiKey))
             .GetChatClient("gpt-4.1")

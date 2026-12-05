@@ -83,6 +83,7 @@ public sealed class SessionCompletionService(ISessionStateManager sessions, ICha
         using var lease = await locks.AcquireCompletionAsync(sessionId);
         var session = await sessions.GetSessionStateAsync(sessionId);
         if (session is null || session.IsCompleted || !session.FinalizationPending || session.Context.PersistenceEntityId is not { } id) return;
+        if (HasLegacyCampaignSaveId(session)) return;
         var exists = session.SessionType switch
         {
             SessionType.CharacterCreation => (await characters.GetByIdAsync(id))?.PlayerId == session.PlayerId,
@@ -107,7 +108,9 @@ public sealed class SessionCompletionService(ISessionStateManager sessions, ICha
             if (session.IsCompleted && !string.IsNullOrEmpty(session.ResultEntityId)) return session.ResultEntityId;
             if (requireIdle && locks.HasActiveRequests(id)) throw new InvalidOperationException("Wait for generation to finish before saving.");
             if (progress is not null) await progress.ReportAsync(id, ProcessingPhase.Saving);
-            session.Context.PersistenceEntityId ??= session.Context.OriginalWorldId ?? Guid.NewGuid().ToString();
+            if (HasLegacyCampaignSaveId(session)) session.Context.PersistenceEntityId = null;
+            session.Context.PersistenceEntityId ??= (type == SessionType.WorldBuilding ? session.Context.OriginalWorldId : null)
+                ?? Guid.NewGuid().ToString();
             session.FinalizationPending = true;
             await sessions.UpdateSessionStateAsync(session);
             var result = await save(session);
@@ -131,6 +134,10 @@ public sealed class SessionCompletionService(ISessionStateManager sessions, ICha
         }
         finally { gate.Release(); }
     }
+
+    // Older campaign drafts checkpointed the selected world's ID and could resolve to another campaign.
+    private static bool HasLegacyCampaignSaveId(SessionState session) =>
+        session.SessionType == SessionType.CampaignSetup && session.Context.PersistenceEntityId is { } id && id == session.Context.OriginalWorldId;
 
     public static List<string> CharacterMissingRequirements(Character? character)
     {

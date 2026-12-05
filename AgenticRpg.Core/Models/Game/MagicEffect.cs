@@ -15,7 +15,7 @@ public class MagicEffect
     public int EffectMagnitude { get; set; } = 0;
     [Description("Duration of the magical effect in turns")]
     public int EffectDuration { get; set; } = 0;
-    [Description("Dice expression for variable effects (e.g., 2d6). Applies to damage and healing effects. Required of `EffectType` is 'Damage' or 'Healing'.")]
+    [Description("Dice expression for variable effects (e.g., 2d6). Applies to damage and healing effects. Required if `EffectType` is 'Damage' or 'Healing'.")]
     public string? EffectDice { get; set; }
     [Description("Level-based effect dice slots (e.g., for spells that scale with level). If spells scale by slot, assume a 'slot' = 2 levels.")]
     public Dictionary<int, string> LevelBasedEffectDiceSlots { get; set; } = [];

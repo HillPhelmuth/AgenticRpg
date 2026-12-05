@@ -1,6 +1,6 @@
 # Player experience regression validation
 
-From the repository root, restore and build with the .NET 10 SDK. Run the suite from the test project directory to select Microsoft.Testing.Platform.
+From the repository root, restore and build with the .NET 11 SDK. Run the suite from the test project directory to select Microsoft.Testing.Platform.
 
 ```powershell
 dotnet restore AgenticRpg.slnx -p:Configuration=Release
@@ -109,10 +109,10 @@ At the user's request, the action selector component and stylesheet were deleted
 Validation: 99 tests passed, one opt-in host skipped, zero failures; the full Release solution build passed with zero errors. The repository's updated test dependencies use xUnit's executable runner. Validation ran without changing project or SDK configuration:
 
 ```powershell
-dotnet AgenticRpg.PlayerExperienceTests/bin/Release/net10.0/AgenticRpg.PlayerExperienceTests.dll -noColor -noLogo
+dotnet AgenticRpg.PlayerExperienceTests\bin\Release\net11.0\AgenticRpg.PlayerExperienceTests.dll -noColor -noLogo
 # Opt-in browser host after building Release:
 $env:RPG_BROWSER_PLAYTEST_SIGNAL = Join-Path (Get-Location) 'AgenticRpg.PlayerExperienceTests/obj/browser-host.txt'
-dotnet AgenticRpg.PlayerExperienceTests/bin/Release/net10.0/AgenticRpg.PlayerExperienceTests.dll -noColor -noLogo -method AgenticRpg.PlayerExperienceTests.BrowserPlaytestHostTests.HostForTwoBrowserPlaytest
+dotnet AgenticRpg.PlayerExperienceTests\bin\Release\net11.0\AgenticRpg.PlayerExperienceTests.dll -noColor -noLogo -method AgenticRpg.PlayerExperienceTests.BrowserPlaytestHostTests.HostForTwoBrowserPlaytest
 ```
 
 The updated complete Chrome/Edge playtest and separate host test passed. It confirms the selector/launch controls are absent, chat Rest submission works, and existing onboarding, save, cancellation/recovery, conditional scrolling and creation layout checks still pass without browser exceptions.

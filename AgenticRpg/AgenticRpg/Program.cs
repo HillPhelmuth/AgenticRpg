@@ -41,29 +41,6 @@ services
     });
 services.AddCascadingAuthenticationState();
 services.AddAuthorization();
-//// Configure authentication and authorization for API endpoints.
-//services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-//    .AddMicrosoftIdentityWebApi(builder.Configuration.GetSection("AzureAd"));
-//services.AddAuthorization();
-
-//var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
-//services.AddCors(options =>
-//{
-//    options.AddPolicy("ClientCors", policy =>
-//    {
-//        if (allowedOrigins.Length == 0)
-//        {
-//            policy.AllowAnyOrigin()
-//                .AllowAnyHeader()
-//                .AllowAnyMethod();
-//            return;
-//        }
-
-//        policy.WithOrigins(allowedOrigins)
-//            .AllowAnyHeader()
-//            .AllowAnyMethod();
-//    });
-//});
 
 
 // Add SignalR
@@ -1159,5 +1136,5 @@ static async Task<bool> CanAssignCharacterAsync(string? campaignId, string playe
     return campaign is not null && (campaign.OwnerId == playerId || campaign.InvitedUserIds.Contains(playerId) || campaign.PlayerIds.Contains(playerId));
 }
 
-// Expose the entry point for in-process HTTP and SignalR integration tests.
-public partial class Program { }
+// ASP0027: Unnecessary public Program class declaration - Suggests to remove the unnecessary public Program class declaration as this is no longer required to make the generated Program class public in ASP.NET Core apps.
+// public partial class Program { }

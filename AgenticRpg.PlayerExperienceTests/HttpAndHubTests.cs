@@ -209,6 +209,63 @@ public class HttpAndHubTests
     }
 
     [Fact]
+    public async Task CampaignsCreatedInTheSameWorldStartWithSeparatePartiesAndHistory()
+    {
+        await using var app = SeededApp();
+        using var alice = app.Client("alice");
+        var world = app.Fakes.WorldRecords["world"];
+        app.Fakes.State.World = world;
+        app.Fakes.State.Campaign.Id = world.Id;
+        app.Fakes.State.Campaign.WorldId = world.Id;
+        foreach (var character in app.Fakes.State.Characters) character.CampaignId = world.Id;
+        foreach (var narrative in app.Fakes.State.RecentNarratives) narrative.CampaignId = world.Id;
+
+        var first = await CreateCampaignAsync("First new campaign");
+        var second = await CreateCampaignAsync("Second new campaign");
+
+        Assert.NotEqual(world.Id, first);
+        Assert.NotEqual(world.Id, second);
+        Assert.NotEqual(first, second);
+        Assert.Equal("First new campaign", app.Fakes.CampaignRecords[first].Name);
+        Assert.Equal("Second new campaign", app.Fakes.CampaignRecords[second].Name);
+        Assert.All(app.Fakes.CampaignRecords.Values, campaign => Assert.Equal(world.Id, campaign.WorldId));
+
+        var characterResponse = await alice.PostAsJsonAsync("/api/characters", new Character { Name = "New hero", CampaignId = second });
+        characterResponse.EnsureSuccessStatusCode();
+        var hero = (await characterResponse.Content.ReadFromJsonAsync<Character>())!;
+        await using var tab = Connection(app, "alice");
+        await tab.StartAsync();
+        var recovery = await tab.InvokeAsync<ScopeRecoverySnapshot>("JoinCampaign", second, "alice", hero.Id, "New hero", "new-campaign");
+        Assert.Equal(second, recovery.GameState!.CampaignId);
+        Assert.Equal(hero.Id, Assert.Single(recovery.GameState.Characters).Id);
+        Assert.Empty(recovery.GameState.RecentNarratives);
+        Assert.Empty(recovery.Messages);
+        Assert.Equal(2, app.Fakes.State.Characters.Count);
+        Assert.NotEmpty(app.Fakes.State.RecentNarratives);
+
+        await tab.InvokeAsync<RuntimeMessage>("SendMessage", second, "alice", "Enter the arena", AgentType.GameMaster, "opening-move");
+        var request = Assert.Single(app.Fakes.Processor.Requests);
+        Assert.Equal(second, request.CampaignId);
+        Assert.Equal(hero.Id, request.CharacterId);
+        app.Fakes.Processor.Complete("opening-move");
+        var runtime = app.Services.GetRequiredService<GameRuntimeCoordinator>();
+        await TestRuntime.UntilAsync(() => !runtime.HasPending(second));
+
+        async Task<string> CreateCampaignAsync(string name)
+        {
+            var created = await alice.PostAsJsonAsync("/api/sessions", new CreateSessionRequest
+                { SessionType = SessionType.CampaignSetup, WorldId = world.Id });
+            created.EnsureSuccessStatusCode();
+            var session = (await created.Content.ReadFromJsonAsync<SessionState>())!;
+            var draft = await alice.PostAsJsonAsync($"/api/sessions/{session.SessionId}/campaign-draft", new Campaign { Name = name });
+            draft.EnsureSuccessStatusCode();
+            var saved = await alice.PostAsync($"/api/sessions/{session.SessionId}/finalize-campaign", null);
+            saved.EnsureSuccessStatusCode();
+            return (await saved.Content.ReadFromJsonAsync<Dictionary<string, string>>())!["campaignId"];
+        }
+    }
+
+    [Fact]
     public async Task StructuredActionAndCancellationUseAuthenticatedActorAndPreserveRequestIdentity()
     {
         await using var app = SeededApp();

@@ -1,5 +1,8 @@
 # Tasks
 
+## 2026-11-24
+- [x] Upgrade all application, library, utility, and test projects to .NET 11 and align framework packages, CI, and documentation. Verified Visual Studio build, Release solution/utility builds, host/client publish, and 193 passing regression tests (one opt-in browser host skipped). Standalone integration build remains blocked by the pre-existing AI package downgrade noted below.
+
 ## 2026-03-14
 - [x] Update character creation wizard and cleric/paladin spell prompt lists to include all level 1 spells from the JSON data files.
 - [x] Shorten character creation wizard and cleric/paladin spell prompt descriptions to single-sentence summaries.
@@ -97,7 +100,8 @@
 - Update spell and item data to support `MagicEffect` and `MagicItem` (migrate `ClericSpellList.json`/`WizardSpellsList.json`, add `MagicItemList.json`, and embed resources).
 
 ## Discovered During Work
-- (none)
+- 2026-11-24: The locally ignored `AgenticRpg.IntegrationTests.csproj` pins Microsoft.Extensions.AI and its evaluation packages to 10.3.0, below the core project's required 10.10.0, preventing its standalone restore/build (NU1605). Its .NET 11 migration is local-only because the project file is ignored.
+- 2026-11-24: Restore/publish reports NU1902/NU1903 for transitive `System.Security.Cryptography.Pkcs` 10.0.10; dependency remediation remains separate from the framework upgrade.
 
 ## 2026-01-18
 - [x] Refactor agent instructions to use prompt templates and context variables across all agents.

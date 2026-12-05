@@ -28,7 +28,8 @@ namespace AgenticRpg.Core.Agents.Tools;
 /// </summary>
 public partial class GameMasterTools(
     IGameStateManager stateManager,
-    INarrativeRepository narrativeRepository) : IAITools
+    INarrativeRepository narrativeRepository,
+    ICampaignVideoGenerator? videoGenerator = null) : IAITools
 {
     public List<AITool> GetAvailableTools()
     {
@@ -37,6 +38,7 @@ public partial class GameMasterTools(
             AIFunctionFactory.Create(RollSkillCheck),
             AIFunctionFactory.Create(GetAvailableMonsterNames),
             AIFunctionFactory.Create(GenerateCampaignEventImage),
+            AIFunctionFactory.Create(GenerateCampaignEventVideo),
             AIFunctionFactory.Create(InitiateCombat),
             AIFunctionFactory.Create(RecordNarrative),
             AIFunctionFactory.Create(AwardExperience),
@@ -111,11 +113,17 @@ public partial class GameMasterTools(
 
         return JsonSerializer.Serialize(result);
     }
-    [Description("Gets a list of available monster names for a given difficulty level (0-15). Returns a comma-separated string of monster names. Must be called before `InitiateCombat`.")]
-    public string GetAvailableMonsterNames(int difficultyLevel = 0)
+    [Description("Gets a list of available monster names for a given difficulty level (0-25). Returns a comma-separated string of monster names. Must be called before `InitiateCombat`.")]
+    public async Task<string> GetAvailableMonsterNames([Description("The difficulty level of the monsters to retrieve (0-25).")]int difficultyLevel, [Description("The unique ID of the campaign where this combat is occurring.")] string campaignId)
     {
+        var gameState = await stateManager.GetCampaignStateAsync(campaignId);
+        var customMonsters = gameState?.Campaign?.CustomMonsters ?? [];
         var rpgMonsters = RpgMonster.GetAllRpgMonsters(difficultyLevel - 3,difficultyLevel - 2, difficultyLevel - 1, difficultyLevel, difficultyLevel + 1, difficultyLevel +2, difficultyLevel +3);
+        
         var names = string.Join(", ", rpgMonsters.Select(m => $"Name: {m.Name} - Difficulty: {m.ChallengeRating}").ToList().Shuffle());
+        if (customMonsters.Count != 0)
+            names = names + "\nCustom Campaign Monsters:\n" + string.Join(", ", customMonsters.Select(m => $"Name: {m.Name} - Difficulty: {m.ChallengeRating}").ToList().Shuffle());
+
         return names;
     }
     [Description("Initiates combat by creating combatants and transitioning to the Combat Agent. Returns confirmation that combat has started and Combat Agent is taking over.")]
@@ -256,40 +264,23 @@ public partial class GameMasterTools(
         }
     }
 
-    private const string ChallengeRatingDescription = """
-                                                      (Optional)
-                                                      The difficulty level of the monster(s) (0-15). Can be a single value like "10" or a comma seprated list string like: "4,10,0" to get multiple difficulty levels.
-                                                      """;
-    [Description("Generate a video of a major campaign event. Outputs to the narrative display. Use when the players reach a significant milestone or on player request")]
+    [Description("Generate a video of a major campaign event. Outputs to the narrative display. Use only when a player explicitly requests a video, such as for a major milestone")]
     public async Task<string> GenerateCampaignEventVideo(
         [Description("The unique ID of the campaign where this narrative belongs.")] string campaignId,
-        [Description("The style of the image to generate.")] string style,
-        [Description("Detailed description of scene to display. Will be used as prompt for image generator.")]
-        string eventDescription)
+        [Description("The visual style of the video.")] string style,
+        [Description("Detailed description of the campaign event to show.")] string eventDescription)
     {
         var campaignState = await stateManager.GetCampaignStateAsync(campaignId);
-        var instructions = $"Generate a {style} video for the following RPG event: {eventDescription}";
-        _ = Task.Run(async () =>
+        if (campaignState is null)
         {
-            try
-            {
-                var combatEncounter = campaignState.CurrentCombat;
-                if (combatEncounter != null)
-                {
-                    await GenerateVideoAndAddToCampaignNarrative(campaignState, instructions, stateManager);
-                }
-                else
-                {
-                    await Console.Error.WriteLineAsync("No active combat encounter found for video generation.");
-                }
+            return "Video was not queued because the campaign state could not be loaded.";
             }
-            catch (Exception ex)
-            {
-                // Reason: Background video generation should never block combat completion.
-                await Console.Error.WriteLineAsync($"Video generation failed: {ex}");
-            }
-        });
-        return "Video is generating. It will display in the player narrative display when completed.";
+
+        var instructions = $"Generate a {style} video for the following RPG event: {eventDescription}";
+        _ = CampaignVideoNarrative.QueueAsync(
+            () => (videoGenerator ?? OpenRouterCampaignVideoGenerator.Instance).GenerateEventAsync(campaignState, instructions),
+            campaignId, "CampaignVideo", "GameMaster", stateManager, narrativeRepository);
+        return "Video generation was queued. It will display in the player narrative when completed.";
     }
 
     [Description("Generate an image of a major campaign event. Outputs to the narrative display.")]

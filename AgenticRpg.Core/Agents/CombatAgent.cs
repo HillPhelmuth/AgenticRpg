@@ -9,7 +9,6 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using System.Text;
 using AgenticRpg.Core.Models.Enums;
-using AgenticRpg.Core.Services;
 
 namespace AgenticRpg.Core.Agents;
 
@@ -27,14 +26,13 @@ public class CombatAgent : BaseGameAgent
     public CombatAgent(AgentConfiguration config,
         IAgentContextProvider contextProvider,
         IGameStateManager stateManager,
-        ICharacterRepository characterRepository,
         INarrativeRepository narrativeRepository,
         IRollDiceService diceService,
         ILoggerFactory loggerFactory,
-        IAgentSessionStore threadStore, VideoGenService videoGenService) : base(contextProvider, AgentType.Combat, loggerFactory, threadStore)
+        IAgentSessionStore threadStore) : base(contextProvider, AgentType.Combat, loggerFactory, threadStore)
     {
         _diceService = diceService;
-        _tools = new CombatTools(stateManager, new CombatRulesEngine(), characterRepository, narrativeRepository, diceService, videoGenService);
+        _tools = new CombatTools(stateManager, new CombatRulesEngine(), narrativeRepository, diceService);
     }
 
     protected override string Description => "Manages tactical turn-based combat encounters by calculating attack rolls, applying damage, processing saving throws, determining initiative, resolving special abilities, and coordinating combat flow until victory conditions are met.";
@@ -70,7 +68,7 @@ public class CombatAgent : BaseGameAgent
                                                  - Use functions to resolve actions.
                                                  - Narrate immediate outcomes in present tense.
                                                  - Check if combat ends.
-                                              3. **End**: Use `EndCombat` if victory, defeat, retreat, or surrender.
+                                              3. **End**: Use `EndCombat` if victory, defeat, retreat, or surrender. On a party victory, include XP and any gold or loot appropriate to the defeated enemies. The tool deposits the rewards directly into the surviving characters' inventories and coin balances. All enemies have at least one item of loot and a few gold coins. The more powerful the enemy, the more valuable the loot.
                                               
                                               # Turn Structure
                                               Each combatant's turn typically includes:

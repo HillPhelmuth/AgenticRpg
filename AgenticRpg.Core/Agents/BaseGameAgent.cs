@@ -93,7 +93,7 @@ public abstract class BaseGameAgent(
 
 
 
-    protected string _currentModel = "gpt-5.4";
+    protected string _currentModel = "openai/gpt-6.2-sol";
 
     private static ChatCompletionOptions CreateRawChatCompletionOptions(bool useOpenRouter, bool enableReasoning)
     {
@@ -101,7 +101,7 @@ public abstract class BaseGameAgent(
         // Reusing the same options object across calls can cause tools to accumulate (15 -> 30 -> 45 ...).
         var options = useOpenRouter
             ? new OpenRouterChatCompletionOptions { Provider = new Provider { Sort = "throughput" } }
-            : new ChatCompletionOptions();
+            : new ChatCompletionOptions {StoredOutputEnabled = false };
 
         if (enableReasoning)
         {
@@ -149,8 +149,9 @@ public abstract class BaseGameAgent(
 
             // Get tools from derived class
             var tools = GetTools()?.DistinctBy(x => x.Name).ToList();
-
-            var enableReasoning = OpenRouterModels.SupportsParameter(_currentModel, "reasoning");
+            var openRourterModels = new OpenRouterModels();
+            var enableReasoning = await openRourterModels.SupportsParameterAsync(_currentModel, "reasoning");
+            _logger.LogInformation("Model {Model} supports reasoning: {SupportsReasoning}", _currentModel, enableReasoning);
             // Create the agent with instructions, description, and tools
             _logger.LogDebug("Tool Count: {ToolCount} (expected: {ExpectedCount})", tools?.Count ?? 0, GetTools().Count());
             Agent = chatClient.AsAIAgent(
@@ -159,10 +160,16 @@ public abstract class BaseGameAgent(
                     //Model = _currentModel,
                     Description = Description,
                     Name = agentType.ToString(),
+                    
                     ChatOptions = new ChatOptions
                     {
                         Tools = tools,
-                        RawRepresentationFactory = _ => CreateRawChatCompletionOptions(useOpenRouter, enableReasoning)
+                        RawRepresentationFactory = _ => CreateRawChatCompletionOptions(useOpenRouter, enableReasoning),
+                        Reasoning = new ReasoningOptions
+                        {
+                            Effort = enableReasoning ? ReasoningEffort.Low : null
+                        },
+                        
                     }
                 }, model: _currentModel).AsBuilder().Use(FunctionCallMiddleware).Build();
 
